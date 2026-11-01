@@ -5,6 +5,8 @@ import { appBase, healWebhook, tgSecret } from "@/lib/telegram";
 import { SITE_URL } from "@/lib/site";
 import { getClaim, starsPrice } from "@/lib/pro";
 import type { Student } from "@/lib/auth";
+import { phraseOfTheDay } from "@/lib/packs";
+import { RU } from "@/lib/ru";
 import { mock, req } from "./helpers";
 
 const nonce = "0123456789abcdef01234567";
@@ -19,6 +21,18 @@ describe("Telegram bot", () => {
 
   it("rejects calls without the secret header", async () => {
     expect((await hook({}, "wrong")).status).toBe(403);
+  });
+
+  it("/phrase: today's phrase with its Russian, and the button opens that exact phrase", async () => {
+    const p = phraseOfTheDay();
+    await redis()!.set("tg:code:1001", "lena-code");
+    await hook(msg("/phrase"));
+    const sent = (await mock().calls("telegram")).filter((c) => c.method === "sendMessage").at(-1)!;
+    expect(String(sent.body!.text)).toContain(`«${p.text}»\nПеревод: ${RU[p.text]}`);
+    const url = new URL(String((sent.body!.reply_markup as { inline_keyboard: { web_app: { url: string } }[][] }).inline_keyboard[0][0].web_app.url));
+    expect(url.origin).toBe("https://shadow.test");
+    expect(url.searchParams.get("p")).toBe(p.text);
+    expect(url.searchParams.get("code")).toBe("lena-code");
   });
 
   it("/start pro_<nonce> sends a 30-day Stars subscription invoice", async () => {

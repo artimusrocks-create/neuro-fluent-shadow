@@ -10,6 +10,8 @@ import { GET as assetGET } from "@/app/api/assetlinks/route";
 import { POST as breakdownPOST } from "@/app/api/breakdown/route";
 import { GET as teacherGET, POST as teacherPOST } from "@/app/api/teacher/route";
 import { redis, dayKey } from "@/lib/store";
+import { phraseOfTheDay } from "@/lib/packs";
+import { RU } from "@/lib/ru";
 import { mock, req } from "./helpers";
 
 const nonce = "fedcba9876543210fedcba98";
@@ -82,6 +84,10 @@ describe("API routes", () => {
     await redis()!.sadd("tg:subs", "42");
     const first = await (await cronGET(req("/api/cron/daily", { headers: { authorization: "Bearer cron-secret" } }))).json();
     expect(first).toMatchObject({ ok: true, sent: 1 });
+    const daily = (await mock().calls("telegram")).filter((c) => c.method === "sendMessage" && String(c.body?.chat_id) === "42").at(-1)!;
+    const p = phraseOfTheDay();
+    expect(String(daily.body!.text)).toContain(`Перевод: ${RU[p.text]}`);
+    expect(JSON.stringify(daily.body!.reply_markup)).toContain(`p=${encodeURIComponent(p.text)}`);
     const second = await (await cronGET(req("/api/cron/daily", { headers: { authorization: "Bearer cron-secret" } }))).json();
     expect(second.skipped).toBeTruthy();
   });

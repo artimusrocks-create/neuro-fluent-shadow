@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
 import { redis } from "./store";
 import { phraseOfTheDay } from "./packs";
+import { RU } from "./ru";
 import { SITE_URL, TELEGRAM_BOT } from "./site";
 
 export const tgConfigured = () => !!process.env.TELEGRAM_BOT_TOKEN;
@@ -87,15 +88,21 @@ export async function appBase(): Promise<string> {
   return ((r && (await r.get<string>("cfg:appUrl"))) || process.env.APP_URL || SITE_URL).replace(/\/$/, "");
 }
 
-export async function appUrlFor(chatId: number | string) {
+/** The app's address for this person: their personal code (Pro) and, if given, one phrase to open straight away. */
+export async function appUrlFor(chatId: number | string, phrase?: string) {
   const r = redis();
   const base = await appBase();
   const code = r ? await r.get<string>(`tg:code:${chatId}`) : null;
-  return code ? `${base}/?code=${encodeURIComponent(code)}` : base;
+  const params = [
+    ...(code ? [`code=${encodeURIComponent(code)}`] : []),
+    ...(phrase ? [`p=${encodeURIComponent(phrase)}`] : []),
+  ];
+  return params.length ? `${base}/?${params.join("&")}` : base;
 }
 
-export async function sendWithApp(chatId: number | string, text: string, button = "🎧 Открыть тренажёр") {
-  const url = await appUrlFor(chatId);
+/** A message with a button into the app. With `phrase`, the button opens that phrase, not the home screen. */
+export async function sendWithApp(chatId: number | string, text: string, button = "🎧 Открыть тренажёр", phrase?: string) {
+  const url = await appUrlFor(chatId, phrase);
   return tg("sendMessage", {
     chat_id: chatId,
     text,
@@ -103,7 +110,13 @@ export async function sendWithApp(chatId: number | string, text: string, button 
   });
 }
 
-export function dailyText() {
-  const p = phraseOfTheDay();
-  return `📅 Фраза дня · ${p.pack.title}\n\n«${p.text}»\n\nПослушай и повтори три раза вслух.`;
+/** «Фраза дня»: the phrase and what it means in Russian. */
+export function dailyText(p = phraseOfTheDay()) {
+  const ru = RU[p.text];
+  return `📅 Фраза дня · ${p.pack.title}\n\n«${p.text}»${ru ? `\nПеревод: ${ru}` : ""}\n\nПослушай и повтори три раза вслух.`;
+}
+
+/** Send today's phrase with a button that opens exactly that phrase in the app. */
+export async function sendDaily(chatId: number | string, p = phraseOfTheDay()) {
+  return sendWithApp(chatId, dailyText(p), "🎧 Разобрать и повторить", p.text);
 }

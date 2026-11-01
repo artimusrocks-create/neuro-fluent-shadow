@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { redis } from "@/lib/store";
 import { isActive, Student } from "@/lib/auth";
 import { count } from "@/lib/analytics";
-import { appBase, appUrlFor, botUsername, dailyText, healWebhook, sendWithApp, teacherChat, tg, tgConfigured, tgSecret } from "@/lib/telegram";
+import { appBase, appUrlFor, botUsername, healWebhook, sendDaily, sendWithApp, teacherChat, tg, tgConfigured, tgSecret } from "@/lib/telegram";
 import { InProgress, fmtDate, grantPro, logPay, notifyTeacher, once, patchStudent, personalLink, setClaim, starsInvoiceLink, starsPrice } from "@/lib/pro";
 import { connectPendingChannel, onChannelMembership, postPhraseToChannel } from "@/lib/channel";
 import { askEnglishHelper, groupQuestion, takeQuestion } from "@/lib/qa";
@@ -307,7 +307,7 @@ export async function POST(req: Request) {
     } else if (text.startsWith("/ask")) {
       await answer(update, msg, text.replace(/^\/ask(@\w+)?/i, "").trim(), false);
     } else if (text.startsWith("/phrase")) {
-      await sendWithApp(chatId, dailyText(), "🎧 Разобрать и повторить");
+      await sendDaily(chatId);
     } else if (text.startsWith("/stop")) {
       if (r) await r.srem("tg:subs", String(chatId));
       await sendWithApp(chatId, "Готово, утренних сообщений больше не будет. Вернуть: /start");

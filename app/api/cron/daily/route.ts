@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { dayKey, redis } from "@/lib/store";
-import { dailyText, healWebhook, sendWithApp, tgConfigured } from "@/lib/telegram";
+import { healWebhook, sendDaily, tgConfigured } from "@/lib/telegram";
+import { phraseOfTheDay } from "@/lib/packs";
 import { notifyTeacher } from "@/lib/pro";
 import { digestText } from "@/lib/digest";
 import { postPhraseToChannel } from "@/lib/channel";
@@ -39,12 +40,12 @@ export async function GET(req: Request) {
 
   // «Фраза дня»: 25 messages a second (Telegram allows ~30), until time runs out.
   const subs = await r.smembers("tg:subs");
-  const text = dailyText();
+  const phrase = phraseOfTheDay();
   const started = Date.now();
   let sent = 0;
   for (let i = 0; i < subs.length && Date.now() - started < 100_000; i += 25) {
     const batch = subs.slice(i, i + 25);
-    const results = await Promise.allSettled(batch.map((chatId) => sendWithApp(chatId, text, "🎧 Разобрать и повторить")));
+    const results = await Promise.allSettled(batch.map((chatId) => sendDaily(chatId, phrase)));
     for (let j = 0; j < results.length; j++) {
       const res = results[j];
       if (res.status === "fulfilled") sent++;

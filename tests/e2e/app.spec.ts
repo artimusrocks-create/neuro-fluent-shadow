@@ -194,6 +194,9 @@ test("a link to one phrase opens it straight away", async ({ page }) => {
   // Any other phrase opens on its own.
   await page.goto(`/?p=${encodeURIComponent("Let's circle back on this tomorrow.")}`);
   await at(page, "Фраза", "1 из 1");
+  // The bot's «Фраза дня» button: personal code + the phrase, opens the phrase too.
+  await page.goto(`/?code=lena-oldcode&p=${encodeURIComponent("Could we get the check, please?")}`);
+  await at(page, "В кафе и ресторане", "2 из 8");
 });
 
 test("voice: the old teacher voice saved in a browser becomes the new default, and audio loads before «Слушать»", async ({ page, request }) => {
