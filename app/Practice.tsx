@@ -11,7 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Check,
-  Ellipsis,
+  Menu,
   Mic,
   Play,
   Repeat,
@@ -50,6 +50,7 @@ import { PACKS } from "@/lib/packs";
 import Sheet from "./ui/Sheet";
 import ReportButton from "./ui/ReportButton";
 import Waveform from "./Waveform";
+import { EmptyTake, Recording, primeMic, startRecording as openMic } from "@/lib/recorder";
 
 // tts = speed asked from the voice; rate = extra browser slow-down (voice can't go below 0.7)
 const SPEEDS = [
@@ -132,7 +133,9 @@ export default function Practice(props: Props) {
   const [recording, setRecording] = useState(false);
   const [recSecs, setRecSecs] = useState(0);
   const [bars, setBars] = useState<number[]>(() => new Array(BARS).fill(6));
-  const recRef = useRef<{ rec: MediaRecorder; stop: () => void } | null>(null);
+  const recRef = useRef<Recording | null>(null);
+  const rafRef = useRef(0);
+  const opening = useRef(false);
   const [myTake, setMyTake] = useState<{ url: string; blob: Blob } | null>(null);
 
   const [showResult, setShowResult] = useState(false);
@@ -144,12 +147,22 @@ export default function Practice(props: Props) {
   const [sendState, setSendState] = useState<"idle" | "sending" | "sent">("idle");
   const [reviewed, setReviewed] = useState<null | boolean>(null);
 
-  const [sheet, setSheet] = useState<null | "actions" | "details" | "words">(null);
+  const [sheet, setSheet] = useState<null | "details" | "words">(null);
+  const [menu, setMenu] = useState(false);
   const [wordData, setWordData] = useState<WordInfo[] | null>(null);
   const [wordsLoading, setWordsLoading] = useState(false);
   const [reel, setReel] = useState<{ p: number; done?: boolean } | null>(null);
 
-  useEffect(() => () => stopAll(), []);
+  useEffect(
+    () => () => {
+      stopAll();
+      cancelAnimationFrame(rafRef.current);
+      recRef.current?.cancel();
+    },
+    []
+  );
+  // A new phrase starts with the menu closed.
+  useEffect(() => setMenu(false), [index, text]);
   // Start making the audio as soon as the phrase is on screen, so «Слушать» usually plays with no wait.
   // A failure here is ignored: pressing a button asks again and shows the error then.
   useEffect(() => {
@@ -269,67 +282,68 @@ export default function Practice(props: Props) {
     s && run(key, async (t) => void (await speak(t, piece, findOffset(s.text, piece), sp)));
 
   // ---------- Recording with a live wave ----------
+  // Works on iPhone too: see lib/recorder.ts (WAV first on Apple devices, MediaRecorder as a backup).
   async function startRecording() {
+    if (recRef.current || opening.current) return;
+    opening.current = true;
+    primeMic(); // must run inside the tap itself, before any await (iOS)
     setError("");
+    setMenu(false);
+    stopAll();
+    reset();
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      stopAll();
-      reset();
-      const rec = new MediaRecorder(stream);
-      const parts: BlobPart[] = [];
-      rec.ondataavailable = (e) => parts.push(e.data);
-
-      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const ac = new Ctx();
-      const analyser = ac.createAnalyser();
-      analyser.fftSize = 64;
-      ac.createMediaStreamSource(stream).connect(analyser);
-      const data = new Uint8Array(analyser.frequencyBinCount);
-      let raf = 0;
+      const r = await openMic();
+      recRef.current = r;
       const t0 = performance.now();
       const loop = () => {
+        if (recRef.current !== r) return;
+        const secs = (performance.now() - t0) / 1000;
         // One phrase never needs more than 30 seconds: stop by itself (keeps uploads small).
-        if (performance.now() - t0 > 30000) {
-          if (rec.state !== "inactive") rec.stop();
+        if (secs > 30) {
+          stopRecording();
           return;
         }
-        analyser.getByteFrequencyData(data);
-        const next: number[] = [];
-        for (let i = 0; i < BARS; i++) {
-          const v = data[Math.min(data.length - 1, Math.floor((i / BARS) * data.length * 0.8) + 1)] / 255;
-          next.push(6 + Math.round(v * 104));
-        }
-        setBars(next);
-        setRecSecs(Math.floor((performance.now() - t0) / 1000));
-        raf = requestAnimationFrame(loop);
+        setBars(r.levels(BARS).map((v) => 6 + Math.round(v * 104)));
+        setRecSecs(Math.floor(secs));
+        rafRef.current = requestAnimationFrame(loop);
       };
-      raf = requestAnimationFrame(loop);
-
-      rec.onstop = () => {
-        cancelAnimationFrame(raf);
-        ac.close().catch(() => {});
-        stream.getTracks().forEach((tr) => tr.stop());
-        setRecording(false);
-        const blob = new Blob(parts, { type: rec.mimeType || "audio/webm" });
-        if (myTake) URL.revokeObjectURL(myTake.url);
-        const take = { url: URL.createObjectURL(blob), blob };
-        setMyTake(take);
-        track("records");
-        rate(take);
-      };
-      recRef.current = { rec, stop: () => rec.state !== "inactive" && rec.stop() };
-      rec.start();
       setRecSecs(0);
+      setBars(new Array(BARS).fill(6));
       setRecording(true);
       haptic("medium");
-    } catch {
-      setError("Нет доступа к микрофону. Разреши его в настройках браузера.");
+      rafRef.current = requestAnimationFrame(loop);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Нет доступа к микрофону. Разреши его в настройках браузера.");
+    } finally {
+      opening.current = false;
     }
   }
 
-  function stopRecording() {
+  async function stopRecording() {
+    const r = recRef.current;
+    if (!r) return;
+    recRef.current = null;
+    cancelAnimationFrame(rafRef.current);
     haptic("medium");
-    recRef.current?.stop();
+    setRecording(false);
+    // Show «Слушаю…» right away: finishing the file can take a moment on iPhone.
+    setShowResult(true);
+    setScoring(true);
+    setScore(null);
+    try {
+      const { blob } = await r.stop();
+      const take = { url: URL.createObjectURL(blob), blob };
+      setMyTake((old) => {
+        if (old) URL.revokeObjectURL(old.url);
+        return take;
+      });
+      track("records");
+      rate(take);
+    } catch (e) {
+      setShowResult(false);
+      setScoring(false);
+      setError(e instanceof EmptyTake || e instanceof Error ? e.message : "Запись не получилась. Попробуй ещё раз.");
+    }
   }
 
   async function rate(take: { url: string; blob: Blob }) {
@@ -424,8 +438,6 @@ export default function Practice(props: Props) {
     }
   }
 
-  const nextSpeed = () => setSpeed(SPEEDS[(SPEEDS.findIndex((x) => x.id === speed.id) + 1) % SPEEDS.length]);
-
   // «dya WAN-na GRAB-ba DRINK»: each syllable, loud (CAPS) or quiet, as in the teacher's own transcription.
   const rhythmParts = useMemo(() => {
     if (!s?.rhythm) return [];
@@ -435,132 +447,91 @@ export default function Practice(props: Props) {
   const ringColor = !score ? "var(--lav-ink)" : score.total >= 75 ? "var(--mint-ink)" : score.total >= 55 ? "var(--lav-ink)" : "var(--peach-ink)";
   const isLast = index >= total - 1;
 
+  const stopNow = () => {
+    stopAll();
+    reset();
+  };
+  const fromMenu = (fn: () => unknown) => () => {
+    setMenu(false);
+    fn();
+  };
+
   return (
     <div className="practice" role="dialog" aria-label="Тренировка">
       <div className="practice-top">
-        <button type="button" className="icon-btn" aria-label="Закрыть" onClick={onClose}>
+        <button type="button" className={`icon-btn ${menu ? "hidden-btn" : ""}`} aria-label="Закрыть" onClick={onClose} tabIndex={menu ? -1 : 0}>
           <X size={20} />
         </button>
-        <div className="counter">
-          {onPrevTopic && (
-            <button type="button" aria-label="Предыдущая тема" onClick={onPrevTopic}>
-              <ChevronLeft size={18} />
-            </button>
-          )}
-          <span>{label}</span>
-          {onNextTopic && (
-            <button type="button" aria-label="Следующая тема" onClick={onNextTopic}>
-              <ChevronRight size={18} />
-            </button>
-          )}
+        <div className="top-title">
+          <span className="top-topic">{label}</span>
+          <span className="track-count">
+            {index + 1} из {total}
+          </span>
         </div>
-        <button type="button" className="icon-btn" aria-label="Ещё" onClick={() => setSheet("actions")} disabled={!s}>
-          <Ellipsis size={20} />
+        <button type="button" className={`icon-btn ${menu ? "on" : ""}`} aria-label={menu ? "Закрыть меню" : "Меню"} aria-expanded={menu} onClick={() => setMenu(!menu)}>
+          {menu ? <X size={20} /> : <Menu size={20} />}
         </button>
       </div>
 
-      <motion.div className="stage">
-        {loading || !s ? (
-          <>
-            {phrase ? (
-              <p className={`big-karaoke ${veiled ? "veiled" : ""}`} aria-hidden={veiled}>
-                {words.map((w, i) => {
-                  const st = !range ? "" : i < range[0] || i > range[1] ? "dim" : i === active ? "now" : i < active ? "done" : "";
-                  return (
-                    <span key={i} className={`w plain ${st}`}>
-                      {w}
-                    </span>
-                  );
-                })}
-              </p>
-            ) : null}
-            {phrase && meaning && !veiled ? <p className="ru-line">{meaning}</p> : null}
-            {phrase && note && !veiled ? <p className="film-line">{note}</p> : null}
-            {loadError ? (
-              <div style={{ display: "grid", gap: 12, justifyItems: "start" }}>
-                <p className="error-line" style={{ textAlign: "left" }}>
-                  {loadError}
-                </p>
-                <button type="button" className="wide-btn light" onClick={onRetry}>
-                  Попробовать ещё раз
-                </button>
-              </div>
-            ) : phrase ? (
-              <p className="bd-wait" role="status">
-                <span className="dots">
-                  <i />
-                  <i />
-                  <i />
+      <div className="stage">
+        {phrase ? (
+          <p className={`big-karaoke ${veiled ? "veiled" : ""}`} aria-hidden={veiled}>
+            {words.map((w, i) => {
+              const st = !range ? "" : i < range[0] || i > range[1] ? "dim" : i === active ? "now" : i < active ? "done" : "";
+              return s ? (
+                <motion.span
+                  key={i}
+                  className={`w ${stressed[i] ? "loud" : "soft"} ${st}`}
+                  animate={{ scale: st === "now" ? 1.06 : 1, y: st === "now" ? -2 : 0 }}
+                  transition={{ type: "spring", stiffness: 500, damping: 28 }}
+                >
+                  {w}
+                </motion.span>
+              ) : (
+                <span key={i} className={`w plain ${st}`}>
+                  {w}
                 </span>
-                Разбираю ударения и склейки, это секунд 15. Пока слушай и повторяй.
-              </p>
-            ) : (
-              <div className="skeleton" aria-label="Готовлю фразу">
-                <i />
-                <i />
-                <i />
-              </div>
-            )}
-          </>
+              );
+            })}
+          </p>
+        ) : (
+          !loadError && (
+            <div className="skeleton" aria-label="Готовлю фразу">
+              <i />
+              <i />
+              <i />
+            </div>
+          )
+        )}
+        {veiled ? (
+          phrase && (
+            <button type="button" className="chip-btn" style={{ alignSelf: "flex-start" }} onClick={() => setRevealed(true)}>
+              Показать текст
+            </button>
+          )
         ) : (
           <>
-            <p className={`big-karaoke ${veiled ? "veiled" : ""}`} aria-hidden={veiled}>
-              {words.map((w, i) => {
-                const st = !range ? "" : i < range[0] || i > range[1] ? "dim" : i === active ? "now" : i < active ? "done" : "";
-                return (
-                  <motion.span
-                    key={i}
-                    className={`w ${stressed[i] ? "loud" : "soft"} ${st}`}
-                    animate={{ scale: st === "now" ? 1.06 : 1, y: st === "now" ? -2 : 0 }}
-                    transition={{ type: "spring", stiffness: 500, damping: 28 }}
-                  >
-                    {w}
-                  </motion.span>
-                );
-              })}
-            </p>
-            {veiled ? (
-              <button type="button" className="chip-btn" style={{ alignSelf: "flex-start" }} onClick={() => setRevealed(true)}>
-                Показать текст
-              </button>
-            ) : (
-              <>
-                {meaning && <p className="ru-line">{meaning}</p>}
-                {note && <p className="film-line">{note}</p>}
-                {rhythmParts.length > 0 && (
-                  <>
-                    <span className="fast-label">Как это звучит в жизни · ЗАГЛАВНЫЕ = ударение</span>
-                    <p className="rhythm-big">
-                      {rhythmParts.map((p, i) => (p.loud ? <b key={i}>{p.t}</b> : <span key={i}>{p.t}</span>))}
-                    </p>
-                  </>
-                )}
-                {s.blobs?.length > 0 && (
-                  <>
-                    <span className="fast-label">Что склеивается · нажми, чтобы послушать</span>
-                    <div className="blob-pairs">
-                      {s.blobs.map((b, i) => (
-                        <button key={i} type="button" className="blob-pair" onClick={() => playPiece(b.written, `pair${i}`)}>
-                          <span>{b.written}</span>
-                          <span aria-hidden>→</span>
-                          <b>{b.blob}</b>
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-                {tips && s.shadow_tip && <p className="tip-bubble">{s.shadow_tip}</p>}
-              </>
-            )}
+            {phrase && meaning && <p className="ru-line">{meaning}</p>}
+            {phrase && note && <p className="film-line">{note}</p>}
           </>
+        )}
+        {loadError && (
+          <div style={{ display: "grid", gap: 12, justifyItems: "start" }}>
+            <p className="error-line" style={{ textAlign: "left" }}>
+              {loadError}
+            </p>
+            <button type="button" className="wide-btn light" onClick={onRetry}>
+              Попробовать ещё раз
+            </button>
+          </div>
         )}
         {error && <p className="error-line">{error}</p>}
         {reel && <p className="loading-line">{reel.done ? "Видео сохранено" : `Делаю видео… ${Math.round(reel.p * 100)}%`}</p>}
-      </motion.div>
+      </div>
 
       <div className="dock">
         <div className="turn" aria-live="polite">
-          {status && <span>{status}</span>}
+          {status ? <span>{status}</span> : !s && phrase && !loadError ? <span className="turn-wait">Готовлю разбор…</span> : null}
           {turn > 0 && (
             <span className="bar">
               <i style={{ width: `${turn * 100}%` }} />
@@ -568,59 +539,143 @@ export default function Practice(props: Props) {
           )}
         </div>
         <div className="dock-row">
-          <button type="button" className="speed-pill" onClick={nextSpeed} aria-label={`Скорость ${speed.label}`}>
-            {speed.label}
-          </button>
           <motion.button
             type="button"
-            className="mic-big"
-            aria-label="Записать себя"
-            onClick={startRecording}
-            disabled={!s}
-            whileTap={{ scale: 0.92 }}
-          >
-            <Mic size={34} />
-          </motion.button>
-          <motion.button
-            type="button"
-            className={`play-btn ${busy === "play" ? "on" : ""}`}
-            aria-label={busy === "play" ? "Стоп" : "Слушать"}
-            onClick={play}
+            className={`play-btn ${busy ? "on" : ""}`}
+            aria-label={busy ? "Стоп" : "Слушать"}
+            onClick={busy ? stopNow : play}
             disabled={!phrase}
             whileTap={{ scale: 0.92 }}
           >
-            {busy === "play" ? <Square size={20} fill="currentColor" /> : <Play size={24} fill="currentColor" />}
+            {busy ? <Square size={20} fill="currentColor" /> : <Play size={24} fill="currentColor" />}
           </motion.button>
-        </div>
-        <div className="chip-row">
-          <button type="button" className={`chip-btn ${busy === "echo" ? "on" : ""}`} onClick={echo} disabled={!phrase}>
-            <Repeat size={16} /> {busy === "echo" ? "Стоп" : "Повторять за голосом ×3"}
-          </button>
-          {busy === "build" && (
-            <button type="button" className="chip-btn on" onClick={buildUp}>
-              <Blocks size={16} /> Стоп
-            </button>
-          )}
-        </div>
-        {progress.counts.echoes === 0 && !busy && phrase && <p className="dock-hint">Голос скажет фразу, а ты повтори её в паузе</p>}
-        <div className="track-row">
-          <button type="button" className="track-btn" aria-label="Предыдущая фраза" onClick={onPrev} disabled={index <= 0}>
-            <SkipBack size={20} fill="currentColor" />
-          </button>
-          <span className="track-count">
-            {index + 1} из {total}
-          </span>
+          <motion.button type="button" className="mic-big" aria-label="Записать себя" onClick={startRecording} disabled={!s} whileTap={{ scale: 0.92 }}>
+            <Mic size={34} />
+          </motion.button>
           {isLast && onFinish ? (
-            <button type="button" className="track-btn finish" aria-label="Готово, это последняя фраза" onClick={onFinish}>
-              <Check size={18} /> Готово
-            </button>
+            <motion.button type="button" className="play-btn finish" aria-label="Готово, это последняя фраза" onClick={onFinish} whileTap={{ scale: 0.92 }}>
+              <Check size={24} />
+            </motion.button>
           ) : (
-            <button type="button" className="track-btn" aria-label="Следующая фраза" onClick={onNext} disabled={isLast}>
-              <SkipForward size={20} fill="currentColor" />
-            </button>
+            <motion.button type="button" className="play-btn" aria-label="Следующая фраза" onClick={onNext} disabled={isLast} whileTap={{ scale: 0.92 }}>
+              <SkipForward size={22} fill="currentColor" />
+            </motion.button>
           )}
         </div>
       </div>
+
+      {/* ☰ Everything else lives here */}
+      <AnimatePresence>
+        {menu && (
+          <motion.div
+            className="pmenu"
+            role="dialog"
+            aria-label="Меню"
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.18 }}
+          >
+            <div className="pmenu-inner">
+              <section className="pm-card">
+                <p className="pm-h">Как это звучит в жизни</p>
+                {!s ? (
+                  <p className="pm-wait">
+                    <span className="dots">
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                    Разбираю ударения и склейки, это секунд 15
+                  </p>
+                ) : (
+                  <>
+                    {rhythmParts.length > 0 && (
+                      <>
+                        <p className="rhythm-big">
+                          {rhythmParts.map((p, i) => (p.loud ? <b key={i}>{p.t}</b> : <span key={i}>{p.t}</span>))}
+                        </p>
+                        <span className="fast-label">ЗАГЛАВНЫЕ = ударение</span>
+                      </>
+                    )}
+                    {s.blobs?.length > 0 && (
+                      <>
+                        <span className="fast-label">Что склеивается · нажми, чтобы послушать</span>
+                        <div className="blob-pairs">
+                          {s.blobs.map((b, i) => (
+                            <button key={i} type="button" className="blob-pair" onClick={() => playPiece(b.written, `pair${i}`)}>
+                              <span>{b.written}</span>
+                              <span aria-hidden>→</span>
+                              <b>{b.blob}</b>
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                    {tips && s.shadow_tip && <p className="tip-bubble">{s.shadow_tip}</p>}
+                  </>
+                )}
+              </section>
+
+              <div className="pm-list">
+                <button type="button" className="pm-row" onClick={fromMenu(echo)} disabled={!phrase}>
+                  <Repeat size={20} /> Повторять за голосом ×3
+                </button>
+                <button type="button" className="pm-row" onClick={fromMenu(buildUp)} disabled={!s}>
+                  <Blocks size={20} /> По кусочкам
+                </button>
+                <button type="button" className="pm-row" onClick={fromMenu(() => setSheet("details"))} disabled={!s}>
+                  <Search size={20} /> Полный разбор
+                </button>
+                <button type="button" className="pm-row" onClick={fromMenu(openWords)} disabled={!s}>
+                  <BookOpen size={20} /> Каждое слово
+                </button>
+                <button type="button" className={`pm-row ${saved ? "on" : ""}`} onClick={() => s && toggleSave(s)} disabled={!s}>
+                  {saved ? <BookmarkCheck size={20} /> : <Bookmark size={20} />} {saved ? "Сохранено" : "Сохранить"}
+                </button>
+                <button type="button" className="pm-row" onClick={fromMenu(makeReel)} disabled={!s || (!!reel && !reel.done)}>
+                  <Video size={20} /> Видео для Reels
+                </button>
+              </div>
+
+              <p className="sheet-sec">Скорость</p>
+              <div className="seg2" role="group" aria-label="Скорость">
+                {SPEEDS.map((sp) => (
+                  <button key={sp.id} type="button" className={speed.id === sp.id ? "on" : ""} onClick={() => setSpeed(sp)}>
+                    {sp.label}
+                  </button>
+                ))}
+              </div>
+
+              <p className="sheet-sec">Голос</p>
+              <div className="voices">
+                {VOICES.map((v) => (
+                  <button key={v.id} type="button" className={`voice ${voice === v.id ? "on" : ""}`} onClick={() => setSettings({ voice: v.id })} aria-pressed={voice === v.id}>
+                    <b>{v.name}</b>
+                    <span>{v.note}</span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="pm-list">
+                <button type="button" className="pm-row" onClick={fromMenu(onPrev)} disabled={index <= 0}>
+                  <SkipBack size={20} /> Предыдущая фраза
+                </button>
+                {onPrevTopic && (
+                  <button type="button" className="pm-row" onClick={fromMenu(onPrevTopic)}>
+                    <ChevronLeft size={20} /> Предыдущая тема
+                  </button>
+                )}
+                {onNextTopic && (
+                  <button type="button" className="pm-row" onClick={fromMenu(onNextTopic)}>
+                    <ChevronRight size={20} /> Следующая тема
+                  </button>
+                )}
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Recording */}
       <AnimatePresence>
@@ -766,47 +821,6 @@ export default function Practice(props: Props) {
           </motion.div>
         )}
       </AnimatePresence>
-
-      {/* Actions sheet */}
-      <Sheet open={sheet === "actions"} onOpenChange={(v) => setSheet(v ? "actions" : null)} title="Эта фраза">
-        <div className="sheet-tiles">
-          <button type="button" className="sheet-tile" onClick={() => setSheet("details")}>
-            <Search size={22} /> Полный разбор
-          </button>
-          <button type="button" className="sheet-tile" onClick={openWords}>
-            <BookOpen size={22} /> Каждое слово
-          </button>
-          <button type="button" className="sheet-tile" onClick={() => (setSheet(null), buildUp())}>
-            <Blocks size={22} /> По кусочкам
-          </button>
-          <button type="button" className={`sheet-tile ${saved ? "on" : ""}`} onClick={() => s && toggleSave(s)}>
-            {saved ? <BookmarkCheck size={22} /> : <Bookmark size={22} />} {saved ? "Сохранено" : "Сохранить"}
-          </button>
-          <button type="button" className="sheet-tile" onClick={makeReel} disabled={!!reel && !reel.done}>
-            <Video size={22} /> Видео для Reels
-          </button>
-          <button type="button" className="sheet-tile" onClick={() => (setSheet(null), echo())}>
-            <Repeat size={22} /> Эхо ×3
-          </button>
-        </div>
-        <p className="sheet-sec">Голос</p>
-        <div className="voices">
-          {VOICES.map((v) => (
-            <button key={v.id} type="button" className={`voice ${voice === v.id ? "on" : ""}`} onClick={() => setSettings({ voice: v.id })} aria-pressed={voice === v.id}>
-              <b>{v.name}</b>
-              <span>{v.note}</span>
-            </button>
-          ))}
-        </div>
-        <p className="sheet-sec">Скорость</p>
-        <div className="seg2" role="group" aria-label="Скорость">
-          {SPEEDS.map((sp) => (
-            <button key={sp.id} type="button" className={speed.id === sp.id ? "on" : ""} onClick={() => setSpeed(sp)}>
-              {sp.label}
-            </button>
-          ))}
-        </div>
-      </Sheet>
 
       {/* Details sheet */}
       <Sheet open={sheet === "details"} onOpenChange={(v) => setSheet(v ? "details" : null)} title="Полный разбор">

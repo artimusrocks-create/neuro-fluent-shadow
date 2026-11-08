@@ -20,7 +20,7 @@ async function prepare(page: Page) {
 /** Practice shows the topic on top and the position (e.g. «2 из 8») in the player controls below. */
 async function at(page: Page, topic: string, pos: string) {
   const practice = page.getByRole("dialog", { name: "Тренировка" });
-  await expect(practice.locator(".counter").getByText(topic, { exact: true })).toBeVisible();
+  await expect(practice.locator(".top-topic").getByText(topic, { exact: true })).toBeVisible();
   await expect(practice.locator(".track-count")).toHaveText(pos);
 }
 
@@ -148,9 +148,10 @@ test("a phrase pack opens full-screen practice", async ({ page }) => {
   await expect(practice).toBeVisible();
   await at(page, "В кафе и ресторане", "1 из 8");
   await expect(practice.getByRole("button", { name: "Слушать" })).toBeEnabled();
-  // Like a playlist: ⏭ moves to the next phrase, the top arrows switch topics.
+  // Like a playlist: ⏭ moves to the next phrase; topics switch from the ☰ menu.
   await practice.getByRole("button", { name: "Следующая фраза", exact: true }).click();
   await at(page, "В кафе и ресторане", "2 из 8");
+  await practice.getByRole("button", { name: "Меню", exact: true }).click();
   await practice.getByRole("button", { name: "Следующая тема" }).click();
   await at(page, "Аэропорт и путешествия", "1 из 8");
   expect(errors).toEqual([]);
@@ -164,7 +165,7 @@ test("an AI breakdown can be flagged without leaving the app (Google Play rule)"
   await page.locator(".pcard", { hasText: "В кафе и ресторане" }).click();
   const practice = page.getByRole("dialog", { name: "Тренировка" });
   await expect(practice.getByRole("button", { name: "Слушать" })).toBeEnabled();
-  await practice.getByRole("button", { name: "Ещё" }).click();
+  await practice.getByRole("button", { name: "Меню", exact: true }).click();
   await page.getByRole("button", { name: "Полный разбор" }).click();
   const details = page.getByRole("dialog", { name: "Полный разбор" });
   await details.getByRole("button", { name: /Ошибка в разборе\? Сообщить/ }).click();

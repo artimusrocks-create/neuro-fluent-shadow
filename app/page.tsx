@@ -44,6 +44,7 @@ import {
   trackOnce,
   unlockAudio,
 } from "@/lib/client";
+import { Recording, primeMic, startRecording as openMic } from "@/lib/recorder";
 import { PACKS, Pack, phraseOfTheDay, todaysSession } from "@/lib/packs";
 import { MAX_ITEMS, splitSentences } from "@/lib/sentences";
 import { PLAN, WEEKS, planLabel, planState } from "@/lib/plan";
@@ -155,7 +156,7 @@ export default function Page() {
   const [notice, setNotice] = useState("");
   const meRef = useRef<Me | null>(null);
   meRef.current = me;
-  const recRef = useRef<MediaRecorder | null>(null);
+  const recRef = useRef<Recording | null>(null);
   const loadingRef = useRef<Set<string>>(new Set());
   const boxRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -372,34 +373,30 @@ export default function Page() {
     el.style.height = `${Math.min(el.scrollHeight, 168)}px`;
   }, [text, view]);
 
-  // Dictation: say the phrase instead of typing it.
+  // Dictation: say the phrase instead of typing it (same recorder as practice, so it works on iPhone too).
   async function dictate() {
     if (dictating) {
-      recRef.current?.stop();
+      const r = recRef.current;
+      recRef.current = null;
+      setDictating(false);
+      if (!r) return;
+      try {
+        const take = await r.stop();
+        const res = await fetchScoreWords(take.blob);
+        if (res.text.trim()) setText(res.text.trim());
+        else setError("Не расслышал. Попробуй ещё раз.");
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Не получилось распознать.");
+      }
       return;
     }
+    primeMic(); // inside the tap itself, before any await (iOS)
     setError("");
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const rec = new MediaRecorder(stream);
-      const parts: BlobPart[] = [];
-      rec.ondataavailable = (e) => parts.push(e.data);
-      rec.onstop = async () => {
-        stream.getTracks().forEach((tr) => tr.stop());
-        setDictating(false);
-        try {
-          const r = await fetchScoreWords(new Blob(parts, { type: rec.mimeType || "audio/webm" }));
-          if (r.text.trim()) setText(r.text.trim());
-          else setError("Не расслышал. Попробуй ещё раз.");
-        } catch (err) {
-          setError(err instanceof Error ? err.message : "Не получилось распознать.");
-        }
-      };
-      recRef.current = rec;
-      rec.start();
+      recRef.current = await openMic();
       setDictating(true);
-    } catch {
-      setError("Нет доступа к микрофону.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Нет доступа к микрофону.");
     }
   }
 

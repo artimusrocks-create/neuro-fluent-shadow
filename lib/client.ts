@@ -30,6 +30,7 @@ export type WordInfo = {
 };
 
 // ---------- Baked (pre-generated) pack content ----------
+import { takeName } from "./wav";
 import BAKED from "./baked-index.json";
 import { clipKey, textKey } from "./bakekey";
 import { pickVoice } from "./voices";
@@ -133,7 +134,7 @@ export const saveProgressRemote = (progress: unknown) =>
   call<{ ok: boolean }>("/api/me", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ progress }) });
 export function sendToTeacher(take: Blob, text: string, score: number | null) {
   const fd = new FormData();
-  fd.append("file", take, "take.webm");
+  fd.append("file", take, takeName(take.type));
   fd.append("text", text);
   if (score !== null) fd.append("score", String(score));
   return call<{ ok: boolean }>("/api/send", { method: "POST", body: fd });
@@ -163,7 +164,7 @@ export async function fetchWords(sentence: string): Promise<{ words: WordInfo[] 
 
 export async function fetchScoreWords(take: Blob): Promise<{ text: string; words: WordTiming[] }> {
   const fd = new FormData();
-  fd.append("file", take, "take.webm");
+  fd.append("file", take, takeName(take.type));
   const res = await fetch("/api/score", { method: "POST", headers: authHeaders(), body: fd });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw apiError(data, res.status);

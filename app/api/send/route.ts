@@ -3,6 +3,7 @@ import { getWho, isResponse } from "@/lib/auth";
 import { blobPut, hasBlob, newId, redis } from "@/lib/store";
 import { Rec } from "@/lib/recs";
 import { jsonError } from "@/lib/server";
+import { takeName } from "@/lib/wav";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -34,7 +35,7 @@ export async function POST(req: Request) {
   if (dayCount > 30) return jsonError("Лимит записей на сегодня.", 429);
 
   const id = newId(6);
-  const ext = (file.type || "").includes("mp4") ? "m4a" : "webm";
+  const ext = takeName(file.type || "").split(".")[1];
   const stored = await blobPut(`recs/${who.id}/${id}.${ext}`, file, file.type || "audio/webm");
   const rec: Rec = {
     id,

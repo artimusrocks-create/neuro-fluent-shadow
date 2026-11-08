@@ -356,7 +356,11 @@ export function createMockServer() {
       return send(res, 200, { audio_base64: SAMPLE_MP3, alignment: alignmentFor(String(body.text ?? "")) });
     }
     if (p === "/v1/speech-to-text") {
-      record("elevenlabs", { kind: "stt" });
+      // Which recorder made the file: «take.wav» (our own WAV, iPhone) or «take.webm» (MediaRecorder).
+      const name = text.match(/filename="([^"]+)"/)?.[1] ?? "";
+      const at = raw.indexOf("\r\n\r\n", raw.indexOf("filename="));
+      const head = at > 0 ? raw.subarray(at + 4, at + 8).toString("latin1") : "";
+      record("elevenlabs", { kind: "stt", name, head, size: raw.length });
       return send(res, 200, { text: "Can I get a coffee to go?", words: "Can I get a coffee to go?".split(" ").map((w, i) => ({ text: w, type: "word", start: i * 0.3, end: i * 0.3 + 0.25 })) });
     }
 

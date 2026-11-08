@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { jsonError } from "@/lib/server";
+import { takeName } from "@/lib/wav";
 import { getWho, isResponse, useLimit } from "@/lib/auth";
 
 export const runtime = "nodejs";
@@ -31,7 +32,7 @@ export async function POST(req: Request) {
   const out = new FormData();
   out.append("model_id", "scribe_v1");
   out.append("language_code", "en");
-  out.append("file", file, "take.webm");
+  out.append("file", file, takeName(file.type || (file instanceof File ? file.name : "")));
 
   const res = await fetch(`${process.env.ELEVENLABS_BASE_URL || "https://api.elevenlabs.io"}/v1/speech-to-text`, {
     method: "POST",
