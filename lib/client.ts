@@ -381,6 +381,25 @@ export function telegramApp(): TgWebApp | null {
   return w && w.initData ? w : null;
 }
 
+/** Opened inside Telegram: tell the server which Telegram account this browser is (once a day, signed by Telegram). */
+export function linkTelegramLead() {
+  try {
+    const init = telegramApp()?.initData;
+    if (!init) return;
+    const k = "nf-lead-day";
+    const today = new Date().toISOString().slice(0, 10);
+    if (localStorage.getItem(k) === today) return;
+    localStorage.setItem(k, today);
+    fetch("/api/lead", { method: "POST", body: JSON.stringify({ d: deviceId(), init }), keepalive: true }).catch(() => {});
+  } catch {}
+}
+/** Open a t.me link: inside Telegram it switches chats, in a browser it opens a new tab. */
+export function openTelegram(url: string) {
+  const tg = telegramApp();
+  if (tg?.openTelegramLink) tg.openTelegramLink(url);
+  else window.open(url, "_blank", "noopener,noreferrer");
+}
+
 // ---------- UTM (where a visitor came from) ----------
 const UTM_KEY = "nf-utm";
 export function rememberUtm(url: URL) {

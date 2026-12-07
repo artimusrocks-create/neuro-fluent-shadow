@@ -18,6 +18,7 @@ import {
   telegramApp,
   trackEvent,
 } from "@/lib/client";
+import { LESSONS, groupLink } from "@/lib/lessons";
 
 export type ProReason = "limit" | "menu" | "lapsed" | "code";
 type View = "offer" | "card" | "code" | "restore" | "waiting";
@@ -310,6 +311,16 @@ export default function ProSheet({
           )}
           {error && <p className="error-line">{error}</p>}
           {note && <p className="pro-note">{note}</p>}
+          {reason !== "code" && (
+            <div className="lesson-offer">
+              <p>
+                <b>Или занимайся со мной вживую.</b> {LESSONS.groupLine}. {LESSONS.groupBonus}.
+              </p>
+              <a className="chip-btn" href={groupLink(contact)} target="_blank" rel="noopener noreferrer" onClick={() => trackEvent("lesson_group")}>
+                <MessageCircle size={16} /> Узнать про группу
+              </a>
+            </div>
+          )}
           <div className="pro-links">
             <button type="button" className="text-btn" onClick={() => setView("code")}>
               У меня есть код

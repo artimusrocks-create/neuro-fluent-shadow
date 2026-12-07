@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { dayKey, redis } from "./store";
 import { PACKS } from "./packs";
 import { teacherActive, type Teacher } from "./teachers";
+import { markActive } from "./leads";
 
 export type Kind = "breakdown" | "words" | "speak" | "score";
 export type Limits = Record<Kind, number>;
@@ -153,6 +154,7 @@ export async function useLimit(who: Who, kind: Kind): Promise<NextResponse | nul
   if (!r) return null;
   const limits = limitsFor(who)!;
   const day = dayKey();
+  void markActive(who.id, day); // who practises day after day: the teacher's morning list of hot leads
   const what = { breakdown: "разборов", words: "разборов по словам", speak: "озвучек", score: "оценок" }[kind];
 
   if (who.role === "demo") {

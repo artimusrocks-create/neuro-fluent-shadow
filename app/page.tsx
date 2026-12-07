@@ -30,6 +30,7 @@ import {
   fetchMe,
   isBaked,
   isStoreApp,
+  linkTelegramLead,
   fetchScoreWords,
   getPasscode,
   markStoreApp,
@@ -244,6 +245,7 @@ export default function Page() {
     tg?.ready();
     tg?.expand();
     if (telegramApp()) trackOnce("telegram");
+    linkTelegramLead();
     // Came back from the card payment page, or opened a "?pro=1" link.
     if (paid === "1" && pendingClaim()) setPro({ reason: "menu", waiting: true });
     else if (wantPro && !isStoreApp()) setPro({ reason: "menu" });

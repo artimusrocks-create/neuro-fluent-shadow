@@ -25,6 +25,7 @@ export async function digestText(): Promise<string> {
     `🧱 Упёрлись в лимит: ${n("limit")}`,
     `💎 Видели Pro: ${n("paywall")}`,
     `🛒 Нажали «оплатить»: ${n("checkout_stars") + n("checkout_card")}`,
+    ...(n("lesson_audit") + n("lesson_group") ? [`🎓 Нажали на уроки: разбор голоса ${n("lesson_audit")}, группа ${n("lesson_group")}`] : []),
     `✅ Оплаты: ${n("pay_new")} новых, ${n("pay_renew")} продлений`,
     `💰 Выручка: ${fmtMoney(y.revenue)}`,
     `⭐ Активных Pro сейчас: ${active}`,

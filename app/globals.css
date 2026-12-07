@@ -885,3 +885,8 @@ a.pill-link, a.logo, a.wide-btn { text-decoration: none; }
 .pm-row.on { color: var(--lav-ink); font-weight: 600; }
 .pmenu .sheet-sec { margin: 4px 4px -6px; }
 .pmenu .seg2 { justify-self: start; }
+
+/* Live lessons with the teacher, offered after a score and next to Pro */
+.lesson-offer { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; margin: 4px 0; padding: 14px 16px; border-radius: 16px; background: var(--mint); color: var(--mint-ink); text-align: center; }
+.lesson-offer p { margin: 0; font-size: 15px; line-height: 1.45; max-width: 52ch; }
+.lesson-offer .chip-btn { text-decoration: none; }
