@@ -5,6 +5,7 @@ import { phraseOfTheDay } from "@/lib/packs";
 import { notifyTeacher } from "@/lib/pro";
 import { digestText } from "@/lib/digest";
 import { postPhraseToChannel } from "@/lib/channel";
+import { hotLeadsText, yesterday } from "@/lib/leads";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -28,6 +29,11 @@ export async function GET(req: Request) {
   await healWebhook();
   // The teacher's report goes first, so a long broadcast can never swallow it.
   await notifyTeacher(await digestText());
+  // People who practised three days in a row: Artem writes to them first. Never fatal.
+  try {
+    const hot = await hotLeadsText(yesterday());
+    if (hot) await notifyTeacher(hot);
+  } catch {}
 
   // «Фраза дня» in the teacher's channel, if one is connected. A failure is reported, never fatal.
   let channel: { ok: boolean; note: string } = { ok: false, note: "not run" };

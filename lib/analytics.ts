@@ -7,6 +7,8 @@ import { dayKey, redis } from "./store";
 
 /** Events the browser may report through /api/event (anything else is ignored). */
 export const CLIENT_EVENTS = [
+  "lesson_audit", // tapped «разбор от Артёма» after a scored recording
+  "lesson_group", // tapped the live group offer next to Pro
   "visit", // opened the app (once a day per device)
   "landing", // opened the landing page
   "seo", // opened a public phrase page

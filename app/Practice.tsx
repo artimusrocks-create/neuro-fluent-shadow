@@ -33,14 +33,18 @@ import {
   fetchScoreWords,
   fetchWords,
   findOffset,
+  isStoreApp,
   newRun,
+  openTelegram,
   playUrl,
   sendToTeacher,
   splitWords,
   stopAll,
+  trackEvent,
   wait,
   wordAt,
 } from "@/lib/client";
+import { auditLink } from "@/lib/lessons";
 import { scoreTake, ScoreResult } from "@/lib/score";
 import { libId, review, setSettings, toggleSave, track, useProgress } from "@/lib/progress";
 import { renderReel } from "@/lib/reels";
@@ -137,6 +141,9 @@ export default function Practice(props: Props) {
   const rafRef = useRef(0);
   const opening = useRef(false);
   const [myTake, setMyTake] = useState<{ url: string; blob: Blob } | null>(null);
+  // The offer of a personal voice breakdown: for everyone except Artem's own students and the Google Play app.
+  const [store, setStore] = useState(true);
+  useEffect(() => setStore(isStoreApp()), []);
 
   const [showResult, setShowResult] = useState(false);
   const [scoring, setScoring] = useState(false);
@@ -790,6 +797,26 @@ export default function Practice(props: Props) {
                       </button>
                     )}
                   </div>
+                  {!canSend && !store && s && (
+                    <div className="lesson-offer">
+                      <p>
+                        {score.total >= 75
+                          ? "Звучит уже хорошо. Хочешь узнать, что мешает звучать совсем естественно? Пришли мне голосовое, отвечу голосовым с разбором."
+                          : "Цифры показывают не всё. Пришли мне голосовое в Telegram, и я отвечу голосовым: что именно мешает и что с этим делать."}{" "}
+                        Это бесплатно.
+                      </p>
+                      <button
+                        type="button"
+                        className="chip-btn"
+                        onClick={() => {
+                          trackEvent("lesson_audit");
+                          openTelegram(auditLink(s.text, score.total));
+                        }}
+                      >
+                        <Send size={16} /> Разбор от Артёма
+                      </button>
+                    </div>
+                  )}
                   {fromLibrary && (
                     <div className="chip-row">
                       {reviewed === null ? (
